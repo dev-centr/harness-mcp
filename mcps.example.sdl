@@ -1,0 +1,4 @@
+mcp "browser" {
+    description "Use when the task needs this machine's logged-in browser."
+    manual "browser.md"
+}

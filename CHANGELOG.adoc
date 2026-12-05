@@ -1,0 +1,13 @@
+= Changelog
+:toclevels: 3
+
+== 2026-12-05
+
+=== Remote door for files, terminal, and rules
+
+* Serve an MCP endpoint that reports the machine name and the public URL in its first response.
+* Compile the rules stack as an always-on layer plus skill descriptions. `rules_read` returns one skill and its linked local files in one response.
+* File tools stay inside the folders you add. The terminal has a hold time, a kill timeout, and a queue for escalated commands.
+* Lease a worktree by chat or thread id.
+* Bind a Cloudflare hostname with a user-created API token.
+* link:changelog-details/2026-12-05 - remote-door.adoc[Details]

@@ -1,0 +1,32 @@
+= Environment variables
+
+Names only. Do not put tokens in this file.
+
+[cols="2,3,1,2,3",options="header"]
+|===
+|Variable |Purpose |Required |If unset |Source
+
+|`AGENT_RULES_PATH`
+|Rules root the preamble compiler reads when `rulesRoot` is empty in the bridge config.
+|No
+|`rules preamble` asks you to set a root.
+|This machine's agent-rules checkout. Set it in the user environment or in `rulesRoot`.
+
+|`CLOUDFLARE_API_TOKEN`
+|Token used by `dns bind` to create or update one DNS record.
+|Optional
+|`dns bind` stops and tells you to set it. The door still serves on loopback.
+|Create a token in the Cloudflare dashboard (My Profile, API Tokens). This program does not register an OAuth application. Set the variable in the user environment. Do not commit the value.
+
+|`LOCALAPPDATA`
+|Windows directory for `harness-mcp` settings, the queue, and the edit log.
+|No
+|The current directory is used.
+|Set by Windows.
+
+|`XDG_CONFIG_HOME`
+|Non-Windows directory for the same settings.
+|No
+|`~/.config/harness-mcp` is used.
+|User environment.
+|===

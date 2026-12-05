@@ -1,0 +1,32 @@
+name "harness-mcp"
+description "Remote door so a chat on another machine can use this machine's files, terminal, and rules."
+authors "dev-centr"
+copyright "Copyright (c) 2026, dev-centr contributors"
+license "BSL-1.0"
+version "0.1.0"
+
+dependency "tgc" path="../../dlang-supplemental/tgc"
+dependency "prohelp" version="~>0.2.4"
+dependency "sdlang-d" version="~>0.10.6"
+
+libs "winhttp" platform="windows"
+libs "bcrypt" platform="windows"
+libs "advapi32" platform="windows"
+
+configuration "application" {
+    targetType "executable"
+    targetName "harness-mcp"
+    mainSourceFile "source/app.d"
+    sourcePaths "source"
+    stringImportPaths "."
+    versions "Tgc_default"
+}
+
+configuration "unittest" {
+    targetType "executable"
+    targetName "harness-mcp"
+    mainSourceFile "source/app.d"
+    sourcePaths "source"
+    stringImportPaths "."
+    versions "Tgc_default"
+}

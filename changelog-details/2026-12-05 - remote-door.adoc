@@ -1,0 +1,15 @@
+= 2026-12-05
+
+== Remote door for files, terminal, and rules
+
+The chat waits for one MCP response. Ordinary commands finish inside that wait. Longer ones return `running` and a job id before the hold elapses, and the process keeps going until `timeoutSec`.
+
+File reads and writes resolve a canonical path and refuse anything outside an added folder, plus `.ssh` and `.gnupg`. The terminal does not use that jail. Escalated commands wait on the local queue unless the policy says otherwise. The default policy is `yolo` for ordinary writes and commands, and `queue` for escalated ones.
+
+The worktree lease key is the caller id the chat passes. Use a thread id when one chat has parallel threads.
+
+`dns bind` is a setup command. It is not a tool the chat calls while programming. It writes one Cloudflare record. It does not start a tunnel.
+
+The settings directory is refused when the requested path is that directory or a file inside it. A parent folder that contains the settings directory stays available to the file tools and as a terminal working directory.
+
+This version has no setup window. Dew's software backend still draws a bar instead of a glyph, so the install sentence is printed by the command line.

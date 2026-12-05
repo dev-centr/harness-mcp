@@ -1,0 +1,42 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+          - os: windows-latest
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dlang-community/setup-dlang@v2
+        with:
+          compiler: ldc-latest
+      - name: Checkout tgc
+        uses: actions/checkout@v7
+        with:
+          repository: dlang-supplemental/tgc
+          path: tgc
+      - name: Point the tgc path dependency at the checkout
+        shell: bash
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          p = Path("dub.sdl")
+          text = p.read_text(encoding="utf-8")
+          text = text.replace('path="../../dlang-supplemental/tgc"', 'path="tgc"')
+          p.write_text(text, encoding="utf-8")
+          PY
+      - run: dub test --compiler=ldc2
