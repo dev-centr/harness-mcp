@@ -6,7 +6,7 @@ import std.stdio : stderr, writeln;
 import std.string : indexOf;
 
 import prohelp.config : InterceptConfig;
-import prohelp.intercept : intercept;
+import prohelp.intercept : intercept, interceptHelp;
 
 import harnessmcp.desk : Desk, rejectRoot;
 import harnessmcp.door : installPrompt, machineName;
@@ -35,11 +35,12 @@ private int cli(string[] args)
     auto help = InterceptConfig.fromContent(helpText, "help.sdl");
     if (args.length < 2)
     {
-        intercept([args[0], "?"], help);
+        intercept([args[0], "-help"], help);
         return 2;
     }
-    if (intercept(args, help))
-        return 0;
+    auto helpResult = interceptHelp(args, help);
+    if (helpResult.consumed)
+        return helpResult.exitCode;
     auto cmd = args[1];
     if (cmd == "serve")
         return serve();
@@ -55,7 +56,7 @@ private int cli(string[] args)
         return queueCmd(args[2 .. $]);
     if (cmd == "dns")
         return dns(args[2 .. $]);
-    intercept([args[0], "?"], help);
+    intercept([args[0], "-help"], help);
     return 2;
 }
 
