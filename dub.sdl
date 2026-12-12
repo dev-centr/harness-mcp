@@ -6,7 +6,7 @@ license "BSL-1.0"
 version "0.1.0"
 
 dependency "tgc" path="../../dlang-supplemental/tgc"
-dependency "prohelp" version="~>0.2.4"
+dependency "prohelp" version="~>0.4.1"
 dependency "sdlang-d" version="~>0.10.6"
 
 libs "winhttp" platform="windows"
