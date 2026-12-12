@@ -1,6 +1,12 @@
 = Changelog
 :toclevels: 3
 
+== 2026-12-12
+
+=== Help examples follow FreeCLI
+
+* The help examples teach `harness-mcp help` and `harness-mcp help/interact`. Bare `?` and `?:i` are no longer FreeCLI help triggers, and prohelp 0.4 rejects them.
+
 == 2026-12-05
 
 === Remote door for files, terminal, and rules

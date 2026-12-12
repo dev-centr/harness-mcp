@@ -9,7 +9,7 @@ command "harness-mcp" {
         summary "Open the door"
         content "harness-mcp with no arguments prints this reference. serve listens on the loopback address in the config and prints the install sentence. The sentence is what you paste into a new chat. Connector secrets stay on the machine."
 
-        example "Show this reference" "harness-mcp ?"
+        example "Show this reference" "harness-mcp help"
         example "Listen for the remote chat" "harness-mcp serve"
         example "Print the install sentence" "harness-mcp install-prompt"
         example "Show connector secrets on this machine" "harness-mcp credentials"
