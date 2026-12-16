@@ -1,6 +1,16 @@
 # harness-mcp
 
-Remote door for one machine. A chat on another computer calls this process over MCP. File tools stay inside the folders you add. The terminal is a separate door. Rules arrive as an index, and one skill comes back in a single read.
+Remote Stateless Streamable HTTP MCP door (`2026-07-28` + `2025-06-18`) for one machine. A remote web chat (such as **Gemini Web Custom Apps** or **Claude Web**) calls this process over HTTPS to drive files (`file_list`, `file_read`, `file_search`, `file_write`, `file_patch`, `file_delete`), CLI/shell jobs (`job_start` with `cmd`/`pwsh`/`powershell`/`sh`, `job_status`, `job_list`, `job_cancel`), and on-demand skills/rules (`rules_preamble`, `rules_read`).
+
+> **Remote-only warning:** Do **not** install `harness-mcp` in local coding harnesses (Antigravity, Cursor, Claude Code, Codex, OpenCode, Hermes, Grok Bot). Local harnesses already have direct shell and filesystem access; keep local harnesses MCP-free for CLI tools and reserve `harness-mcp` exclusively for shell-less remote web chats.
+
+## Gemini Web Custom Apps setup (`gemini.google.com`)
+
+Gemini Web supports custom remote MCP servers via **Settings → Connected Apps → Custom apps → Add a custom app** when exposed over HTTPS **Streamable HTTP** (`https://<your-host>/mcp`):
+
+1. Add at least one project root: `harness-mcp root add Z:\code\your-repo`
+2. Expose `127.0.0.1:8765` over HTTPS via a Cloudflare Tunnel (`cloudflared`) and bind your hostname with `harness-mcp dns bind ...` (or set `publicBase` in `%LOCALAPPDATA%\harness-mcp\config.sdl`).
+3. Start the server (`harness-mcp serve`), check `harness-mcp credentials` locally for the pair code, and authorize once in the browser OAuth flow (supports PKCE + RFC 7591 Dynamic Client Registration + RFC 9728 metadata).
 
 ## Start
 

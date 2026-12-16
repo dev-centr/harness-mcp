@@ -28,11 +28,50 @@ struct Job
 class JobTable
 {
     private Job[string] byId;
+    private Pid[string] activePids;
 
     void save(Job job)
     {
         synchronized (this)
             byId[job.id] = job;
+    }
+
+    void setPid(string id, Pid pid)
+    {
+        synchronized (this)
+            activePids[id] = pid;
+    }
+
+    void clearPid(string id)
+    {
+        synchronized (this)
+            activePids.remove(id);
+    }
+
+    bool cancel(string id, out Job snapshotOut)
+    {
+        Pid pid;
+        bool hasPid;
+        synchronized (this)
+        {
+            auto p = id in byId;
+            if (p is null)
+                return false;
+            if (p.state == "running")
+            {
+                p.state = "cancelled";
+                p.note = "cancelled";
+                if (auto pp = id in activePids)
+                {
+                    pid = *pp;
+                    hasPid = true;
+                }
+            }
+            snapshotOut = *p;
+        }
+        if (hasPid && pid !is null)
+            stopPid(pid);
+        return true;
     }
 
     bool snapshot(string id, out Job job)
@@ -65,9 +104,15 @@ class JobTable
     {
         synchronized (this)
         {
+            activePids.remove(id);
             auto p = id in byId;
             if (p is null)
                 return;
+            if (p.state == "cancelled")
+            {
+                p.exitCode = code;
+                return;
+            }
             p.state = state;
             p.exitCode = code;
             if (note.length)
@@ -94,7 +139,30 @@ struct ShellStart
     string text;
 }
 
-void runJob(JobTable table, string id, Policy policy, string cwd, string command, string caller)
+const(string)[] shellArgs(string shellName, string command) pure @safe
+{
+    import std.string : toLower;
+
+    auto s = shellName.toLower;
+    if (s == "pwsh")
+        return ["pwsh", "-NoProfile", "-NonInteractive", "-Command", command];
+    if (s == "powershell")
+        return ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", command];
+    if (s == "sh" || s == "bash")
+    {
+        version (Windows)
+            return s == "bash" ? ["bash", "-c", command] : ["cmd.exe", "/d", "/c", command];
+        else
+            return [s == "bash" ? "/bin/bash" : "/bin/sh", "-c", command];
+    }
+    version (Windows)
+        return ["cmd.exe", "/d", "/c", command];
+    else
+        return ["/bin/sh", "-c", command];
+}
+
+void runJob(JobTable table, string id, Policy policy, string cwd, string command, string caller,
+    string shellName = null, int timeoutOverrideSec = 0)
 {
     try
     {
@@ -104,14 +172,14 @@ void runJob(JobTable table, string id, Policy policy, string cwd, string command
         env["PAGER"] = "cat";
         env["GIT_TERMINAL_PROMPT"] = "0";
         env["HARNESS_MCP_CALLER"] = caller;
-        version (Windows)
-            const(string)[] args = ["cmd.exe", "/d", "/c", command];
-        else
-            const(string)[] args = ["/bin/sh", "-c", command];
+        auto args = shellArgs(shellName, command);
         auto pipes = pipeProcess(args,
             Redirect.stdout | Redirect.stderrToStdout | Redirect.stdin,
             env, Config.suppressConsole, cwd);
+        table.setPid(id, pipes.pid);
         pipes.stdin.close();
+        auto effectiveTimeout = (timeoutOverrideSec > 0 && timeoutOverrideSec < policy.timeoutSec)
+            ? timeoutOverrideSec : policy.timeoutSec;
         auto reader = new Thread({
             try
             {
@@ -136,7 +204,7 @@ void runJob(JobTable table, string id, Policy policy, string cwd, string command
                 code = st.status;
                 break;
             }
-            if (clock.peek.total!"seconds" >= policy.timeoutSec)
+            if (clock.peek.total!"seconds" >= effectiveTimeout)
             {
                 stopPid(pipes.pid);
                 killed = true;
@@ -200,6 +268,28 @@ string formatJob(Job job)
     if (tail.length)
         head ~= "--- log ---\n" ~ tail;
     return head;
+}
+
+string listJobsText(JobTable table)
+{
+    import std.array : appender;
+
+    auto rows = table.all();
+    if (rows.length == 0)
+        return "No jobs recorded in this process.";
+    auto app = appender!string();
+    foreach (j; rows)
+    {
+        app.put(j.id);
+        app.put("  ");
+        app.put(j.state);
+        app.put("  ");
+        app.put(j.caller);
+        app.put("  ");
+        app.put(j.command);
+        app.put("\n");
+    }
+    return app.data;
 }
 
 private string lastLine(string log)

@@ -1,6 +1,15 @@
 = Changelog
 :toclevels: 3
 
+== 2026-12-16 (v0.2.0)
+
+=== Stateless Streamable HTTP MCP (`2026-07-28`), RFC 7591 DCR & Extended File/CLI Tools
+
+* Implemented **Stateless MCP `2026-07-28`** alongside `2025-06-18` backward compatibility (`MCP-Protocol-Version` negotiation, direct stateless `tools/list` and `tools/call` without mandatory `initialize`, CORS preflight `OPTIONS`).
+* Added **RFC 7591 Dynamic Client Registration** (`POST /oauth/register` + `registration_endpoint` metadata), `/.well-known/oauth-protected-resource/mcp`, and default Gemini Web / Claude Web OAuth redirect URIs for **Gemini Web Custom Apps** compatibility.
+* Added file tools `file_search`, `file_patch`, `file_delete` and CLI/shell tools `job_list`, `job_cancel`, plus optional `shell` (`cmd`, `pwsh`, `powershell`, `sh`) and `timeoutSec` parameters on `job_start`.
+* Added Ibex `installer.kdl` packaging (`DevCentr.HarnessMcp`) and WinGet + Homebrew release workflow.
+
 == 2026-12-12
 
 === prohelp 0.4.1

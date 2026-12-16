@@ -18,10 +18,19 @@ import harnessmcp.store : mcpUrl, randomHex, Settings;
 
 struct PendingCode
 {
+    string clientId;
     string redirect;
     string state;
     string challenge;
     string method;
+}
+
+struct RegisteredClient
+{
+    string clientId;
+    string clientSecret;
+    string[] redirects;
+    string authMethod;
 }
 
 class DoorServer
@@ -29,6 +38,7 @@ class DoorServer
     Desk desk;
     string[string] access;
     PendingCode[string] codes;
+    RegisteredClient[string] dynamicClients;
     string sessionId;
 
     this(Desk desk)
@@ -69,10 +79,15 @@ class DoorServer
         if (req.method.length == 0)
             return;
         auto path = req.path;
+        if (req.method == "OPTIONS")
+        {
+            respondCorsPreflight(client);
+            return;
+        }
         if (path == "/health")
         {
             respond(client, 200, "application/json",
-                `{"ok":true,"machine":` ~ jsonString(desk.machine()) ~ `}`);
+                `{"ok":true,"machine":` ~ jsonString(desk.machine()) ~ `,"version":"0.2.0"}`);
             return;
         }
         if (path == "/.well-known/oauth-authorization-server")
@@ -80,9 +95,16 @@ class DoorServer
             respond(client, 200, "application/json", authServerMeta(desk));
             return;
         }
-        if (path == "/.well-known/oauth-protected-resource")
+        if (path == "/.well-known/oauth-protected-resource"
+            || path == "/.well-known/oauth-protected-resource/mcp")
         {
             respond(client, 200, "application/json", protectedMeta(desk));
+            return;
+        }
+        if (path == "/oauth/register" && req.method == "POST")
+        {
+            auto reg = registerClient(req.body);
+            respond(client, reg.status, "application/json", reg.body);
             return;
         }
         if (path == "/oauth/authorize" && req.method == "GET")
@@ -116,7 +138,7 @@ class DoorServer
         }
         if (!authorized(req.header("authorization")))
         {
-            respondAuth(client);
+            respondAuth(client, desk);
             return;
         }
         if (req.method == "GET" || req.method == "DELETE")
@@ -134,31 +156,36 @@ class DoorServer
                 `{"jsonrpc":"2.0","error":{"code":-32700,"message":"parse error"},"id":null}`);
             return;
         }
+        auto proto = req.header("mcp-protocol-version");
         auto sse = canFind(req.header("accept"), "text/event-stream");
-        auto reply = dispatch(msg, sse ? client : null);
+        auto reply = dispatch(msg, sse ? client : null, proto);
         if (sse && client !is null && reply.streamed)
             return;
         string[string] extra;
-        extra["Mcp-Session-Id"] = sessionId;
+        if (!reply.stateless)
+            extra["Mcp-Session-Id"] = sessionId;
+        extra["MCP-Protocol-Version"] = reply.protocolVersion;
         respond(client, 200, "application/json", reply.body, extra);
     }
 
-    private Reply dispatch(JSONValue msg, Socket stream)
+    Reply dispatch(JSONValue msg, Socket stream, string protocolHeader = "")
     {
         auto id = ("id" in msg) ? msg["id"] : JSONValue(null);
+        auto negotiated = negotiateProtocol(protocolHeader, msg);
+        auto stateless = negotiated == "2026-07-28";
         if (("method" in msg) is null || msg["method"].type != JSONType.string)
-            return Reply(rpcError(id, -32600, "invalid request"));
+            return Reply(rpcError(id, -32600, "invalid request"), false, stateless, negotiated);
         auto method = msg["method"].str;
         auto params = (("params" in msg) && msg["params"].type == JSONType.object)
             ? msg["params"] : JSONValue.emptyObject;
         if (method == "initialize")
-            return Reply(rpcResult(id, initializeResult(desk)));
+            return Reply(rpcResult(id, initializeResult(desk, negotiated)), false, stateless, negotiated);
         if (method == "notifications/initialized" || method == "ping")
-            return Reply(rpcResult(id, JSONValue.emptyObject));
+            return Reply(rpcResult(id, JSONValue.emptyObject), false, stateless, negotiated);
         if (method == "tools/list")
-            return Reply(rpcResult(id, toolsList(desk.settings.policy.mode)));
+            return Reply(rpcResult(id, toolsList(desk.settings.policy.mode)), false, stateless, negotiated);
         if (method != "tools/call")
-            return Reply(rpcError(id, -32601, "method not found"));
+            return Reply(rpcError(id, -32601, "method not found"), false, stateless, negotiated);
         auto name = field(params, "name");
         auto args = (("arguments" in params) && params["arguments"].type == JSONType.object)
             ? params["arguments"] : JSONValue.emptyObject;
@@ -189,9 +216,11 @@ class DoorServer
             Reply reply;
             reply.streamed = true;
             reply.body = body;
+            reply.stateless = stateless;
+            reply.protocolVersion = negotiated;
             return reply;
         }
-        return Reply(body);
+        return Reply(body, false, stateless, negotiated);
     }
 
     private bool authorized(string header)
@@ -216,10 +245,95 @@ class DoorServer
         string error;
     }
 
+    private static struct RegisterResult
+    {
+        int status;
+        string body;
+    }
+
+    RegisterResult registerClient(string rawBody)
+    {
+        RegisterResult res;
+        JSONValue bodyJson;
+        try
+            bodyJson = parseJSON(rawBody);
+        catch (Exception)
+        {
+            res.status = 400;
+            res.body = `{"error":"invalid_client_metadata"}`;
+            return res;
+        }
+        if (bodyJson.type != JSONType.object || ("redirect_uris" !in bodyJson)
+            || bodyJson["redirect_uris"].type != JSONType.array
+            || bodyJson["redirect_uris"].array.length == 0)
+        {
+            res.status = 400;
+            res.body = `{"error":"invalid_redirect_uri"}`;
+            return res;
+        }
+        string[] redirects;
+        foreach (item; bodyJson["redirect_uris"].array)
+        {
+            if (item.type == JSONType.string && item.str.length)
+                redirects ~= item.str;
+        }
+        if (redirects.length == 0)
+        {
+            res.status = 400;
+            res.body = `{"error":"invalid_redirect_uri"}`;
+            return res;
+        }
+        auto authMethod = field(bodyJson, "token_endpoint_auth_method");
+        if (authMethod.length == 0)
+            authMethod = "client_secret_post";
+        RegisteredClient rc;
+        rc.clientId = "dcr_" ~ randomHex(8);
+        rc.clientSecret = authMethod == "none" ? "" : randomHex(24);
+        rc.redirects = redirects;
+        rc.authMethod = authMethod;
+        synchronized (this)
+            dynamicClients[rc.clientId] = rc;
+
+        JSONValue reply = JSONValue.emptyObject;
+        reply["client_id"] = JSONValue(rc.clientId);
+        if (rc.clientSecret.length)
+            reply["client_secret"] = JSONValue(rc.clientSecret);
+        reply["token_endpoint_auth_method"] = JSONValue(rc.authMethod);
+        JSONValue arr = JSONValue.emptyArray;
+        foreach (r; rc.redirects)
+            arr.array ~= JSONValue(r);
+        reply["redirect_uris"] = arr;
+        res.status = 201;
+        res.body = reply.toString();
+        return res;
+    }
+
     private ApproveResult approve(string[string] form)
     {
         ApproveResult result;
-        if (form.get("client_id", "") != desk.settings.clientId)
+        auto cid = form.get("client_id", "");
+        auto redirect = form.get("redirect_uri", "");
+        bool validClient = cid == desk.settings.clientId;
+        bool validRedirect = validClient && allowedRedirect(desk.settings, redirect);
+        if (!validClient)
+        {
+            synchronized (this)
+            {
+                if (auto dc = cid in dynamicClients)
+                {
+                    validClient = true;
+                    foreach (r; dc.redirects)
+                    {
+                        if (r == redirect)
+                        {
+                            validRedirect = true;
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+        if (!validClient)
         {
             result.error = "Unknown client.";
             return result;
@@ -229,14 +343,14 @@ class DoorServer
             result.error = "Pair code did not match. Read it from harness-mcp credentials on the machine.";
             return result;
         }
-        auto redirect = form.get("redirect_uri", "");
-        if (!allowedRedirect(desk.settings, redirect))
+        if (!validRedirect)
         {
             result.error = "That redirect URI is not allowed.";
             return result;
         }
         auto code = randomHex(16);
         PendingCode pending;
+        pending.clientId = cid;
         pending.redirect = redirect;
         pending.state = form.get("state", "");
         pending.challenge = form.get("code_challenge", "");
@@ -258,8 +372,23 @@ class DoorServer
     private TokenResult issueToken(string[string] form)
     {
         TokenResult result;
-        if (form.get("client_id", "") != desk.settings.clientId
-            || form.get("client_secret", "") != desk.settings.clientSecret)
+        auto cid = form.get("client_id", "");
+        auto csec = form.get("client_secret", "");
+        bool clientOk = (cid == desk.settings.clientId && csec == desk.settings.clientSecret);
+        if (!clientOk)
+        {
+            synchronized (this)
+            {
+                if (auto dc = cid in dynamicClients)
+                {
+                    if (dc.authMethod == "none")
+                        clientOk = true;
+                    else
+                        clientOk = (csec == dc.clientSecret);
+                }
+            }
+        }
+        if (!clientOk)
         {
             result.body = `{"error":"invalid_client"}`;
             return result;
@@ -279,6 +408,11 @@ class DoorServer
         }
         auto pending = *p;
         codes.remove(code);
+        if (pending.clientId.length && pending.clientId != cid)
+        {
+            result.body = `{"error":"invalid_grant"}`;
+            return result;
+        }
         if (pending.redirect != form.get("redirect_uri", pending.redirect))
         {
             result.body = `{"error":"invalid_grant"}`;
@@ -301,6 +435,24 @@ private struct Reply
 {
     string body;
     bool streamed;
+    bool stateless = true;
+    string protocolVersion = "2026-07-28";
+}
+
+private string negotiateProtocol(string header, JSONValue msg)
+{
+    auto h = header.strip;
+    if (h == "2026-07-28" || h == "2025-06-18")
+        return h;
+    if (("params" in msg) && msg["params"].type == JSONType.object)
+    {
+        auto pv = field(msg["params"], "protocolVersion");
+        if (pv == "2025-06-18")
+            return "2025-06-18";
+        if (pv == "2026-07-28")
+            return "2026-07-28";
+    }
+    return "2026-07-28";
 }
 
 private struct HttpRequest
@@ -362,6 +514,8 @@ private HttpRequest readHttp(Socket client)
     size_t length;
     if (auto p = "content-length" in req.headers)
         length = (*p).to!size_t;
+    if (length > rest.length && req.header("expect").toLower == "100-continue")
+        sendAll(client, cast(const(ubyte)[]) "HTTP/1.1 100 Continue\r\n\r\n");
     while (rest.length < length)
     {
         ubyte[4096] tmp;
@@ -392,10 +546,22 @@ private void respond(Socket client, int status, string type, string body, string
     auto text = "HTTP/1.1 " ~ status.to!string ~ " " ~ reason(status)
         ~ "\r\nContent-Type: " ~ type
         ~ "\r\nContent-Length: " ~ body.length.to!string
+        ~ "\r\nAccess-Control-Allow-Origin: *"
         ~ "\r\nConnection: close\r\n";
     foreach (name, value; extra)
         text ~= name ~ ": " ~ value ~ "\r\n";
     text ~= "\r\n" ~ body;
+    sendAll(client, cast(const(ubyte)[]) text);
+}
+
+private void respondCorsPreflight(Socket client)
+{
+    auto text = "HTTP/1.1 204 No Content"
+        ~ "\r\nAccess-Control-Allow-Origin: *"
+        ~ "\r\nAccess-Control-Allow-Methods: GET, POST, DELETE, OPTIONS"
+        ~ "\r\nAccess-Control-Allow-Headers: Authorization, Content-Type, Accept, MCP-Protocol-Version, Mcp-Session-Id"
+        ~ "\r\nContent-Length: 0"
+        ~ "\r\nConnection: close\r\n\r\n";
     sendAll(client, cast(const(ubyte)[]) text);
 }
 
@@ -405,10 +571,13 @@ private void respondRedirect(Socket client, string location)
     sendAll(client, cast(const(ubyte)[]) text);
 }
 
-private void respondAuth(Socket client)
+private void respondAuth(Socket client, Desk desk)
 {
+    auto base = desk.settings.publicBase.strip;
+    while (base.length && base[$ - 1] == '/')
+        base = base[0 .. $ - 1];
     string[string] extra;
-    extra["WWW-Authenticate"] = `Bearer realm="harness-mcp"`;
+    extra["WWW-Authenticate"] = `Bearer realm="harness-mcp", resource_metadata="` ~ base ~ `/.well-known/oauth-protected-resource"`;
     respond(client, 401, "application/json",
         `{"jsonrpc":"2.0","error":{"code":-32001,"message":"unauthorized"},"id":null}`, extra);
 }
@@ -458,17 +627,17 @@ private string reason(int status) pure
     }
 }
 
-private JSONValue initializeResult(Desk desk)
+private JSONValue initializeResult(Desk desk, string protocolVersion = "2026-07-28")
 {
     JSONValue result = JSONValue.emptyObject;
-    result["protocolVersion"] = JSONValue("2025-06-18");
+    result["protocolVersion"] = JSONValue(protocolVersion);
     result["instructions"] = JSONValue(initializeInstructions(desk.endpoint(), desk.machine()));
     JSONValue caps = JSONValue.emptyObject;
     caps["tools"] = JSONValue.emptyObject;
     result["capabilities"] = caps;
     JSONValue info = JSONValue.emptyObject;
     info["name"] = JSONValue("harness-mcp");
-    info["version"] = JSONValue("0.1.0");
+    info["version"] = JSONValue("0.2.0");
     result["serverInfo"] = info;
     JSONValue machine = JSONValue.emptyObject;
     machine["name"] = JSONValue(desk.machine());
@@ -515,16 +684,26 @@ private JSONValue toolsList(PolicyMode mode)
         `{"type":"object","properties":{"path":{"type":"string"}},"required":["path"],"additionalProperties":false}`, true);
     add("file_read", "Read one file inside an exposed folder.",
         `{"type":"object","properties":{"path":{"type":"string"}},"required":["path"],"additionalProperties":false}`, true);
+    add("file_search", "Search filenames and file text inside an exposed folder.",
+        `{"type":"object","properties":{"path":{"type":"string"},"query":{"type":"string"},"maxResults":{"type":"integer"}},"required":["path","query"],"additionalProperties":false}`, true);
     add("file_write", "Write one file inside an exposed folder. Pass caller as the chat or thread id.",
         `{"type":"object","properties":{"path":{"type":"string"},"content":{"type":"string"},"caller":{"type":"string"}},"required":["path","content","caller"],"additionalProperties":false}`, false);
+    add("file_patch", "Search-and-replace patch inside an existing exposed file.",
+        `{"type":"object","properties":{"path":{"type":"string"},"find":{"type":"string"},"replace":{"type":"string"},"replaceAll":{"type":"boolean"},"caller":{"type":"string"}},"required":["path","find","replace","caller"],"additionalProperties":false}`, false);
+    add("file_delete", "Delete one file inside an exposed folder. Refuses directories.",
+        `{"type":"object","properties":{"path":{"type":"string"},"caller":{"type":"string"}},"required":["path","caller"],"additionalProperties":false}`, false);
     if (mode != PolicyMode.filesOnly)
     {
         add("job_start",
-            "Run a non-interactive command. The call stays open for holdSec. If it is still running, tell the user and call job_status later. Pass caller as the chat or thread id.",
-            `{"type":"object","properties":{"command":{"type":"string"},"cwd":{"type":"string"},"caller":{"type":"string"}},"required":["command","cwd","caller"],"additionalProperties":false}`, false);
+            "Run a non-interactive CLI/shell command. Supports shell ('cmd','pwsh','powershell','sh') and optional timeoutSec.",
+            `{"type":"object","properties":{"command":{"type":"string"},"cwd":{"type":"string"},"caller":{"type":"string"},"shell":{"type":"string","enum":["cmd","pwsh","powershell","sh"]},"timeoutSec":{"type":"integer"}},"required":["command","cwd","caller"],"additionalProperties":false}`, false);
         add("job_status",
             "Read a command that was still running. Stays open for holdSec.",
             `{"type":"object","properties":{"job":{"type":"string"}},"required":["job"],"additionalProperties":false}`, true);
+        add("job_list", "List running and recent CLI/shell jobs in this process.",
+            `{"type":"object","properties":{},"additionalProperties":false}`, true);
+        add("job_cancel", "Cancel a running CLI/shell job by job id.",
+            `{"type":"object","properties":{"job":{"type":"string"}},"required":["job"],"additionalProperties":false}`, false);
     }
     add("queue_list", "Tasks waiting on the machine, including handoff text.",
         `{"type":"object","properties":{},"additionalProperties":false}`, true);
@@ -607,6 +786,7 @@ private string authServerMeta(Desk desk)
     return `{"issuer":` ~ jsonString(base)
         ~ `,"authorization_endpoint":` ~ jsonString(base ~ "/oauth/authorize")
         ~ `,"token_endpoint":` ~ jsonString(base ~ "/oauth/token")
+        ~ `,"registration_endpoint":` ~ jsonString(base ~ "/oauth/register")
         ~ `,"response_types_supported":["code"],"grant_types_supported":["authorization_code"],"code_challenge_methods_supported":["S256"]}`;
 }
 
@@ -759,4 +939,24 @@ private string[] split(string s, string sep) pure @safe
         start = start + hit + sep.length;
     }
     return parts;
+}
+
+unittest
+{
+    auto s = Settings.init;
+    auto desk = new Desk(s);
+    auto srv = new DoorServer(desk);
+
+    // Stateless MCP 2026-07-28: direct tools/list without prior initialize
+    auto req = parseJSON(`{"jsonrpc":"2.0","id":1,"method":"tools/list"}`);
+    auto rep = srv.dispatch(req, null, "2026-07-28");
+    assert(rep.stateless);
+    assert(rep.protocolVersion == "2026-07-28");
+    assert(indexOf(rep.body, "file_patch") >= 0);
+    assert(indexOf(rep.body, "job_cancel") >= 0);
+
+    // RFC 7591 Dynamic Client Registration
+    auto reg = srv.registerClient(`{"client_name":"Gemini","redirect_uris":["https://gemini.google.com/oauth/callback"],"token_endpoint_auth_method":"none"}`);
+    assert(reg.status == 201, reg.body);
+    assert(indexOf(reg.body, "dcr_") >= 0, reg.body);
 }

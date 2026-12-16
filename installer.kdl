@@ -1,0 +1,28 @@
+installer {
+    name "harness-mcp"
+    version "0.2.0"
+    id "DevCentr.HarnessMcp"
+    publisher "DevCentr"
+    description "Remote Stateless Streamable HTTP MCP door for files, CLI/shell jobs, and agent rules"
+    plugin "nsis"
+    app-kind "cli"
+    exe "harness-mcp.exe"
+    path-mode "shim"
+    shim-scope "user"
+    extras {
+        installDir "$LOCALAPPDATA\\Programs\\DevCentr\\harness-mcp"
+        outFile "harness-mcp-0.2.0-windows-x64-setup.exe"
+        startMenuName ""
+        productCode "{6D28B5E1-7A40-4E81-A9D2-3C7E82D1F002}"
+        requestExecutionLevel "user"
+        upgradeCode "{8E49C6F2-1B51-4F92-B8E3-4D8F93E2A002}"
+    }
+    files {
+        file "harness-mcp.exe"
+        file "LICENSE"
+        file "README.md"
+    }
+    shims {
+        shim "harness-mcp" target="harness-mcp.exe"
+    }
+}

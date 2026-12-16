@@ -1,0 +1,169 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v[0-9]+.[0-9]+.[0-9]+'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag/version (e.g. 0.2.0)
+        required: false
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            triplet: windows-x64
+          - os: ubuntu-latest
+            triplet: linux-x64
+          - os: macos-15
+            triplet: macos-arm64
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dlang-community/setup-dlang@v2
+        with:
+          compiler: ldc-latest
+      - uses: actions/checkout@v7
+        with:
+          repository: dlang-supplemental/tgc
+          path: tgc
+      - name: Configure tgc checkout & version
+        shell: bash
+        run: |
+          ver="${GITHUB_REF_NAME#v}"
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ -n "${{ github.event.inputs.tag }}" ]; then
+            ver="${{ github.event.inputs.tag }}"
+            ver="${ver#v}"
+          fi
+          echo "REL_VER=$ver" >> "$GITHUB_ENV"
+          PY=$(command -v python3 || command -v python)
+          "$PY" - <<'PY'
+          from pathlib import Path
+          p = Path("dub.sdl")
+          text = p.read_text(encoding="utf-8")
+          text = text.replace('path="../../dlang-supplemental/tgc"', 'path="tgc"')
+          p.write_text(text, encoding="utf-8")
+          PY
+      - name: Run unit tests
+        run: dub test --compiler=ldc2
+      - name: Build release binary
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "out/${{ matrix.triplet }}"
+          dub build --compiler=ldc2 --build=release
+          if [[ "${RUNNER_OS}" == "Windows" ]]; then
+            cp harness-mcp.exe "out/${{ matrix.triplet }}/harness-mcp.exe"
+          else
+            cp harness-mcp "out/${{ matrix.triplet }}/harness-mcp"
+            chmod +x "out/${{ matrix.triplet }}/harness-mcp"
+          fi
+          cp LICENSE README.md "out/${{ matrix.triplet }}/"
+      - name: Package Windows Ibex NSIS installer
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          choco install nsis --no-progress -y
+          $ibexWs  = Join-Path $env:RUNNER_TEMP 'ibex-ws'
+          $ibexSrc = Join-Path $ibexWs 'dev-centr\ibex-install-builder'
+          $kdlSrc  = Join-Path $ibexWs 'dlang-supplemental\kdl-d'
+          git clone --depth 1 https://github.com/dev-centr/ibex-install-builder.git $ibexSrc
+          git clone --depth 1 https://github.com/dlang-supplemental/kdl-d.git $kdlSrc
+          dub build --root="$ibexSrc" --compiler=ldc2 --build=release
+          dub build --root="$ibexSrc" -c osh-shim --compiler=ldc2 --build=release
+          $ibexExe = Join-Path $ibexSrc 'ibex.exe'
+          $stage = Join-Path $env:RUNNER_TEMP 'harness-mcp-stage'
+          New-Item -ItemType Directory -Force -Path $stage, out\installers | Out-Null
+          Copy-Item out\windows-x64\* $stage\ -Force
+          $kdl = (Get-Content installer.kdl -Raw) `
+            -replace 'version "[^"]+"', "version `"$env:REL_VER`"" `
+            -replace 'outFile "[^"]+"', "outFile `"harness-mcp-$env:REL_VER-windows-x64-setup.exe`""
+          [System.IO.File]::WriteAllText((Join-Path $stage 'installer.kdl'), $kdl, [System.Text.UTF8Encoding]::new($false))
+          & $ibexExe build $stage --plugin=nsis
+          Copy-Item (Join-Path $stage "dist\harness-mcp-$env:REL_VER-windows-x64-setup.exe") "out\installers\" -Force
+      - uses: actions/upload-artifact@v7
+        with:
+          name: harness-mcp-${{ matrix.triplet }}
+          path: out/${{ matrix.triplet }}/**
+          retention-days: 1
+      - uses: actions/upload-artifact@v7
+        if: runner.os == 'Windows'
+        with:
+          name: installer-${{ matrix.triplet }}
+          path: out/installers/*
+          retention-days: 1
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          path: artifacts
+      - name: Pack archives, installers & SHA256SUMS
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p release-files
+          ver=$(grep '^version ' dub.sdl | sed -E 's/version "([^"]+)"/\1/')
+          if [[ "${GITHUB_REF_NAME}" == v* ]]; then ver="${GITHUB_REF_NAME#v}"; fi
+          shopt -s nullglob
+          for setup in artifacts/installer-*/*-setup.exe; do
+            cp -v "$setup" release-files/
+          done
+          for d in artifacts/harness-mcp-*; do
+            trip=${d##*harness-mcp-}
+            if [[ "$trip" == windows-* ]]; then
+              (cd "$d" && zip -r "../../release-files/harness-mcp-${ver}-${trip}.zip" .)
+            else
+              (cd "$d" && tar -czf "../../release-files/harness-mcp-${ver}-${trip}.tar.gz" .)
+            fi
+          done
+          (cd release-files && sha256sum * > SHA256SUMS.txt)
+          ls -la release-files
+      - uses: softprops/action-gh-release@v3
+        with:
+          files: release-files/*
+          generate_release_notes: true
+          name: harness-mcp ${{ github.ref_name }}
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  publish-winget:
+    name: Publish Winget Package
+    needs: release
+    if: startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Check WINGET_TOKEN
+        id: gate
+        env:
+          WINGET_TOKEN: ${{ secrets.WINGET_TOKEN }}
+        run: |
+          if [ -z "${WINGET_TOKEN:-}" ]; then
+            echo "::warning::WINGET_TOKEN secret missing — skipping winget update."
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Submit to microsoft/winget-pkgs
+        if: steps.gate.outputs.ok == 'true'
+        continue-on-error: true
+        uses: vedantmgoyal9/winget-releaser@v2
+        with:
+          identifier: DevCentr.HarnessMcp
+          installers-regex: 'harness-mcp-.*-windows-x64-setup\.exe$'
+          release-tag: ${{ github.ref_name }}
+          token: ${{ secrets.WINGET_TOKEN }}
+          fork-user: AMDphreak

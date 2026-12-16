@@ -1,8 +1,9 @@
 /// Direct file tools. The root list is the jail. The terminal does not use it.
 module harnessmcp.files;
 
-import std.file : dirEntries, exists, isDir, isFile, mkdirRecurse, readText, SpanMode, write;
-import std.path : buildPath, dirName, isAbsolute;
+import std.file : dirEntries, exists, getSize, isDir, isFile, mkdirRecurse, readText, remove, SpanMode, write;
+import std.path : baseName, buildPath, dirName, isAbsolute;
+import std.string : indexOf, replace, toLower;
 import std.utf : toUTF8, toUTF16z;
 
 version (Windows)
@@ -246,6 +247,169 @@ string writeFileInside(string canon, string content)
         mkdirRecurse(parent);
     write(canon, content);
     return "wrote " ~ canon;
+}
+
+string patchFileInside(string canon, string findStr, string replaceStr, bool replaceAll, out bool ok)
+{
+    if (!exists(canon) || !isFile(canon))
+    {
+        ok = false;
+        return "Not a file: " ~ canon;
+    }
+    if (findStr.length == 0)
+    {
+        ok = false;
+        return "Pass a non-empty find string.";
+    }
+    auto text = readText(canon);
+    auto first = indexOf(text, findStr);
+    if (first < 0)
+    {
+        ok = false;
+        return "Pattern not found in " ~ canon;
+    }
+    string updated;
+    size_t count;
+    if (replaceAll)
+    {
+        updated = text.replace(findStr, replaceStr);
+        size_t pos = 0;
+        while (pos <= text.length)
+        {
+            auto hit = indexOf(text[pos .. $], findStr);
+            if (hit < 0)
+                break;
+            count++;
+            pos += hit + findStr.length;
+        }
+    }
+    else
+    {
+        auto second = indexOf(text[first + findStr.length .. $], findStr);
+        if (second >= 0)
+        {
+            ok = false;
+            return "Pattern matched more than once in " ~ canon ~ ". Provide more context or set replaceAll=true.";
+        }
+        updated = text[0 .. first] ~ replaceStr ~ text[first + findStr.length .. $];
+        count = 1;
+    }
+    write(canon, updated);
+    ok = true;
+    import std.conv : to;
+
+    return "patched " ~ canon ~ " (" ~ count.to!string ~ " occurrence(s))";
+}
+
+string deleteFileInside(string canon, out bool ok)
+{
+    if (!exists(canon))
+    {
+        ok = false;
+        return "That path does not exist.";
+    }
+    if (isDir(canon))
+    {
+        ok = false;
+        return "Refusing to delete a directory through file_delete: " ~ canon;
+    }
+    remove(canon);
+    ok = true;
+    return "deleted " ~ canon;
+}
+
+string searchFilesInside(string canon, string query, size_t maxResults = 100)
+{
+    import std.array : appender;
+    import std.conv : to;
+    import std.string : splitLines, strip;
+
+    if (query.length == 0)
+        return "Pass a non-empty query.";
+    if (maxResults == 0)
+        maxResults = 100;
+    auto needle = query.toLower;
+    auto app = appender!string();
+    size_t matches;
+
+    bool shouldSkipDir(string path)
+    {
+        auto name = baseName(path).toLower;
+        return name == ".git" || name == "node_modules" || name == ".dub"
+            || name == "target" || name == ".venv" || name == "__pycache__";
+    }
+
+    void scanFile(string filePath)
+    {
+        if (matches >= maxResults)
+            return;
+        if (baseName(filePath).toLower.indexOf(needle) >= 0)
+        {
+            app.put(filePath ~ ":0: [filename match]\n");
+            matches++;
+            if (matches >= maxResults)
+                return;
+        }
+        try
+        {
+            if (getSize(filePath) > 524_288)
+                return;
+            auto content = readText(filePath);
+            if (content.indexOf('\0') >= 0)
+                return;
+            size_t lineNo = 1;
+            foreach (line; content.splitLines)
+            {
+                if (line.toLower.indexOf(needle) >= 0)
+                {
+                    auto preview = line.strip;
+                    if (preview.length > 220)
+                        preview = preview[0 .. 220] ~ "...";
+                    app.put(filePath ~ ":" ~ lineNo.to!string ~ ": " ~ preview ~ "\n");
+                    matches++;
+                    if (matches >= maxResults)
+                        return;
+                }
+                lineNo++;
+            }
+        }
+        catch (Exception)
+        {
+        }
+    }
+
+    if (isFile(canon))
+    {
+        scanFile(canon);
+    }
+    else if (isDir(canon))
+    {
+        void walk(string dir)
+        {
+            if (matches >= maxResults)
+                return;
+            foreach (entry; dirEntries(dir, SpanMode.shallow))
+            {
+                if (matches >= maxResults)
+                    return;
+                if (entry.isDir)
+                {
+                    if (!shouldSkipDir(entry.name))
+                        walk(entry.name);
+                }
+                else if (entry.isFile)
+                {
+                    scanFile(entry.name);
+                }
+            }
+        }
+        walk(canon);
+    }
+    if (matches == 0)
+        return "No matches found.";
+    if (matches >= maxResults)
+        app.put("(stopped at maxResults)");
+    return app.data;
 }
 
 unittest

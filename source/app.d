@@ -42,6 +42,11 @@ private int cli(string[] args)
     if (helpResult.consumed)
         return helpResult.exitCode;
     auto cmd = args[1];
+    if (cmd == "--version" || cmd == "-V")
+    {
+        writeln("harness-mcp 0.2.0");
+        return 0;
+    }
     if (cmd == "serve")
         return serve();
     if (cmd == "install-prompt")

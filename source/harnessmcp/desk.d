@@ -8,8 +8,8 @@ import std.json : JSONType, JSONValue;
 import std.string : strip;
 
 import harnessmcp.door : initializeInstructions, installPrompt, listMcps, loadMcps, machineName, manualFor;
-import harnessmcp.files : canonicalPath, isDriveRoot, listDir, readFileCapped, resolveInside, writeFileInside;
-import harnessmcp.jobs : formatJob, Job, JobTable, runJob;
+import harnessmcp.files : canonicalPath, deleteFileInside, isDriveRoot, listDir, patchFileInside, readFileCapped, resolveInside, searchFilesInside, writeFileInside;
+import harnessmcp.jobs : formatJob, Job, JobTable, listJobsText, runJob;
 import harnessmcp.lease : LeaseTable;
 import harnessmcp.policy : commandIsEscalated, Escalated, PolicyMode;
 import harnessmcp.queue : handoffFor, QueueItem, QueueTable;
@@ -72,12 +72,22 @@ class Desk
             return fileList(field(args, "path"));
         case "file_read":
             return fileRead(field(args, "path"));
+        case "file_search":
+            return fileSearch(field(args, "path"), field(args, "query"), intField(args, "maxResults", 100));
         case "file_write":
             return fileWrite(caller, field(args, "path"), field(args, "content"));
+        case "file_patch":
+            return filePatch(caller, field(args, "path"), field(args, "find"), field(args, "replace"), boolField(args, "replaceAll", false));
+        case "file_delete":
+            return fileDelete(caller, field(args, "path"));
         case "job_start":
-            return jobStart(caller, field(args, "command"), field(args, "cwd"));
+            return jobStart(caller, field(args, "command"), field(args, "cwd"), field(args, "shell"), intField(args, "timeoutSec", 0));
         case "job_status":
             return jobStatus(field(args, "job"));
+        case "job_list":
+            return Answer(listJobsText(jobs), false);
+        case "job_cancel":
+            return jobCancel(field(args, "job"));
         case "queue_list":
             return Answer(queue.listText(), false);
         case "queue_cancel":
@@ -137,6 +147,18 @@ class Desk
         return Answer(readFileCapped(canon), false);
     }
 
+    private Answer fileSearch(string path, string query, int maxResults)
+    {
+        if (path.length == 0 && settings.roots.length == 1)
+            path = settings.roots[0];
+        string error;
+        auto canon = resolveInside(settings.roots, settings.dataDir, path, error);
+        if (canon.length == 0)
+            return Answer(error, true);
+        auto cap = maxResults > 0 ? cast(size_t) maxResults : 100;
+        return Answer(searchFilesInside(canon, query, cap), false);
+    }
+
     private Answer fileWrite(string caller, string path, string content)
     {
         if (caller.length == 0)
@@ -156,7 +178,49 @@ class Desk
         return Answer(wrote, false);
     }
 
-    private Answer jobStart(string caller, string command, string cwd)
+    private Answer filePatch(string caller, string path, string findStr, string replaceStr, bool replaceAll)
+    {
+        if (caller.length == 0)
+            return Answer("Pass caller as the chat or thread id.", true);
+        if (settings.policy.mode == PolicyMode.confirm)
+            return Answer("file_patch requires yolo mode or file_write queueing.", true);
+        string error;
+        auto canon = resolveInside(settings.roots, settings.dataDir, path, error);
+        if (canon.length == 0)
+            return Answer(error, true);
+        auto root = containingRoot(canon);
+        auto holder = leases.tryHold(root, caller);
+        if (holder.length)
+            return Answer(conflictText(root, holder), true);
+        bool ok;
+        auto msg = patchFileInside(canon, findStr, replaceStr, replaceAll, ok);
+        if (ok)
+            recordEdit(caller, canon, replaceStr.length);
+        return Answer(msg, !ok);
+    }
+
+    private Answer fileDelete(string caller, string path)
+    {
+        if (caller.length == 0)
+            return Answer("Pass caller as the chat or thread id.", true);
+        if (settings.policy.mode == PolicyMode.confirm)
+            return Answer("file_delete requires yolo mode.", true);
+        string error;
+        auto canon = resolveInside(settings.roots, settings.dataDir, path, error);
+        if (canon.length == 0)
+            return Answer(error, true);
+        auto root = containingRoot(canon);
+        auto holder = leases.tryHold(root, caller);
+        if (holder.length)
+            return Answer(conflictText(root, holder), true);
+        bool ok;
+        auto msg = deleteFileInside(canon, ok);
+        if (ok)
+            recordEdit(caller, canon, 0);
+        return Answer(msg, !ok);
+    }
+
+    private Answer jobStart(string caller, string command, string cwd, string shellName = null, int timeoutOverrideSec = 0)
     {
         if (settings.policy.mode == PolicyMode.filesOnly)
             return Answer("This profile does not include a terminal. File tools are still available.", true);
@@ -184,10 +248,10 @@ class Desk
         }
         if (settings.policy.mode == PolicyMode.confirm)
             return queueCommand(caller, command, dir);
-        return launch(caller, command, dir);
+        return launch(caller, command, dir, shellName, timeoutOverrideSec);
     }
 
-    private Answer launch(string caller, string command, string cwd)
+    private Answer launch(string caller, string command, string cwd, string shellName = null, int timeoutOverrideSec = 0)
     {
         auto holder = leases.tryHold(cwd, caller);
         if (holder.length)
@@ -201,8 +265,10 @@ class Desk
         jobs.save(job);
         auto table = jobs;
         auto policy = settings.policy;
+        auto sh = shellName;
+        auto tmo = timeoutOverrideSec;
         auto thr = new Thread({
-            runJob(table, job.id, policy, cwd, command, caller);
+            runJob(table, job.id, policy, cwd, command, caller, sh, tmo);
         });
         thr.isDaemon = true;
         thr.start();
@@ -210,6 +276,16 @@ class Desk
         answer.watchJob = job.id;
         answer.text = formatJob(job);
         return answer;
+    }
+
+    private Answer jobCancel(string id)
+    {
+        if (id.length == 0)
+            return Answer("Pass job.", true);
+        Job job;
+        if (!jobs.cancel(id, job))
+            return Answer("No job " ~ id ~ " in this process.", true);
+        return Answer(formatJob(job), false);
     }
 
     private Answer jobStatus(string id)
@@ -406,6 +482,32 @@ private string field(JSONValue args, string key)
     return null;
 }
 
+private bool boolField(JSONValue args, string key, bool fallback)
+{
+    if (args.type != JSONType.object)
+        return fallback;
+    auto p = key in args;
+    if (p is null)
+        return fallback;
+    if (p.type == JSONType.true_)
+        return true;
+    if (p.type == JSONType.false_)
+        return false;
+    return fallback;
+}
+
+private int intField(JSONValue args, string key, int fallback)
+{
+    if (args.type != JSONType.object)
+        return fallback;
+    auto p = key in args;
+    if (p is null)
+        return fallback;
+    if (p.type == JSONType.integer)
+        return cast(int) p.integer;
+    return fallback;
+}
+
 private string toText(long n)
 {
     import std.conv : to;
@@ -464,4 +566,28 @@ unittest
     bad["path"] = JSONValue(buildPath(outside, "x.txt"));
     auto denied = desk.call("file_read", bad);
     assert(denied.isError);
+
+    // file_patch + file_search + file_delete + job_list
+    JSONValue patchArgs = JSONValue.emptyObject;
+    patchArgs["path"] = JSONValue(buildPath(dir, "note.txt"));
+    patchArgs["find"] = JSONValue("hello");
+    patchArgs["replace"] = JSONValue("hello stateless");
+    patchArgs["caller"] = JSONValue("thread-a");
+    auto patched = desk.call("file_patch", patchArgs);
+    assert(!patched.isError, patched.text);
+
+    JSONValue searchArgs = JSONValue.emptyObject;
+    searchArgs["path"] = JSONValue(dir);
+    searchArgs["query"] = JSONValue("stateless");
+    auto found = desk.call("file_search", searchArgs);
+    assert(!found.isError && indexOf(found.text, "note.txt") >= 0, found.text);
+
+    JSONValue delArgs = JSONValue.emptyObject;
+    delArgs["path"] = JSONValue(buildPath(dir, "note.txt"));
+    delArgs["caller"] = JSONValue("thread-a");
+    auto deleted = desk.call("file_delete", delArgs);
+    assert(!deleted.isError, deleted.text);
+
+    auto listedJobs = desk.call("job_list", JSONValue.emptyObject);
+    assert(!listedJobs.isError, listedJobs.text);
 }

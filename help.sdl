@@ -1,6 +1,6 @@
 command "harness-mcp" {
     summary "Expose this machine's files, terminal, and rules to a remote chat"
-    description "A chat such as Gemini calls this machine over MCP. The preamble is the rules index. A skill comes back in one read. File tools stay inside the folders you add. The terminal is a separate door with a hold time and a queue for escalated commands."
+    description "Remote web chats (Gemini Web Custom Apps, Claude Web) call this machine over Stateless Streamable HTTP MCP (2026-07-28). Includes file_list, file_read, file_search, file_write, file_patch, file_delete, CLI/shell jobs (cmd/pwsh/powershell/sh), worktree leases, and OAuth PKCE + DCR. Remote-only: do not register in local coding harnesses."
     homepage "https://github.com/dev-centr/harness-mcp"
     docs "https://github.com/dev-centr/harness-mcp#readme"
     issues "https://github.com/dev-centr/harness-mcp/issues"

@@ -73,10 +73,15 @@ Settings parseSettings(string text, string dataDir)
     Settings s;
     s.dataDir = dataDir;
     s.mcpsPath = buildPath(dataDir, "mcps.sdl");
-    s.redirects = ["https://vertexaisearch.cloud.google.com/oauth-redirect"];
+    s.redirects = [
+        "https://vertexaisearch.cloud.google.com/oauth-redirect",
+        "https://gemini.google.com/oauth/callback",
+        "https://claude.ai/api/mcp/auth_callback",
+    ];
     if (text.length == 0)
         return s;
     auto root = parseSource(text);
+    bool customRedirect;
     foreach (tag; root.tags)
     {
         if (tag.values.length == 0)
@@ -109,9 +114,11 @@ Settings parseSettings(string text, string dataDir)
             s.roots ~= tag.values[0].get!string;
         else if (tag.name == "redirect")
         {
-            if (s.redirects.length == 1
-                && s.redirects[0] == "https://vertexaisearch.cloud.google.com/oauth-redirect")
+            if (!customRedirect)
+            {
                 s.redirects = null;
+                customRedirect = true;
+            }
             s.redirects ~= tag.values[0].get!string;
         }
         else if (tag.name == "mcps")
@@ -202,7 +209,11 @@ string freshConfig(string dataDir)
     s.clientId = "hmcp_" ~ randomHex(8);
     s.clientSecret = randomHex(24);
     s.pairCode = randomHex(3);
-    s.redirects = ["https://vertexaisearch.cloud.google.com/oauth-redirect"];
+    s.redirects = [
+        "https://vertexaisearch.cloud.google.com/oauth-redirect",
+        "https://gemini.google.com/oauth/callback",
+        "https://claude.ai/api/mcp/auth_callback",
+    ];
     return serialize(s);
 }
 

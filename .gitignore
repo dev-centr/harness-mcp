@@ -6,6 +6,9 @@
 !CHANGELOG.adoc
 !AGENTS.md
 !help.sdl
+!installer.kdl
+!packaging/
+!packaging/**
 !config.example.sdl
 !mcps.example.sdl
 !source/
