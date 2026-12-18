@@ -33,11 +33,6 @@ private int cli(string[] args)
     if (args.length >= 2 && args[1] == "-help")
         args[1] = "--help";
     auto help = InterceptConfig.fromContent(helpText, "help.kdl");
-    if (args.length < 2)
-    {
-        intercept([args[0], "-help"], help);
-        return 2;
-    }
     auto helpResult = interceptHelp(args, help);
     if (helpResult.consumed)
         return helpResult.exitCode;
