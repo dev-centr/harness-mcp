@@ -6,7 +6,7 @@ import std.path : buildPath, dirName;
 import std.process : environment;
 import std.string : strip;
 
-import sdlang;
+import kdl;
 
 import harnessmcp.policy : Escalated, Policy, PolicyMode, parseEscalated, parseMode;
 
@@ -62,7 +62,7 @@ Settings loadSettings()
 {
     auto dir = defaultDataDir();
     mkdirRecurse(dir);
-    auto path = buildPath(dir, "config.sdl");
+    auto path = buildPath(dir, "config.kdl");
     if (!exists(path))
         write(path, freshConfig(dir));
     return parseSettings(readText(path), dir);
@@ -72,7 +72,7 @@ Settings parseSettings(string text, string dataDir)
 {
     Settings s;
     s.dataDir = dataDir;
-    s.mcpsPath = buildPath(dataDir, "mcps.sdl");
+    s.mcpsPath = buildPath(dataDir, "mcps.kdl");
     s.redirects = [
         "https://vertexaisearch.cloud.google.com/oauth-redirect",
         "https://gemini.google.com/oauth/callback",
@@ -80,49 +80,50 @@ Settings parseSettings(string text, string dataDir)
     ];
     if (text.length == 0)
         return s;
-    auto root = parseSource(text);
+    auto root = parseKdl(text);
     bool customRedirect;
-    foreach (tag; root.tags)
+    foreach (node; root.nodes)
     {
-        if (tag.values.length == 0)
+        if (node.arguments.length == 0)
             continue;
-        if (tag.name == "listen")
-            s.listen = tag.values[0].get!string;
-        else if (tag.name == "port")
-            s.port = cast(ushort) tag.values[0].get!long;
-        else if (tag.name == "publicBase")
-            s.publicBase = tag.values[0].get!string;
-        else if (tag.name == "rulesRoot")
-            s.rulesRoot = tag.values[0].get!string;
-        else if (tag.name == "mode")
-            s.policy.mode = parseMode(tag.values[0].get!string);
-        else if (tag.name == "escalated")
-            s.policy.escalated = parseEscalated(tag.values[0].get!string);
-        else if (tag.name == "holdSec")
-            s.policy.holdSec = cast(int) tag.values[0].get!long;
-        else if (tag.name == "timeoutSec")
-            s.policy.timeoutSec = cast(int) tag.values[0].get!long;
-        else if (tag.name == "bearer")
-            s.bearer = tag.values[0].get!string;
-        else if (tag.name == "clientId")
-            s.clientId = tag.values[0].get!string;
-        else if (tag.name == "clientSecret")
-            s.clientSecret = tag.values[0].get!string;
-        else if (tag.name == "pairCode")
-            s.pairCode = tag.values[0].get!string;
-        else if (tag.name == "root")
-            s.roots ~= tag.values[0].get!string;
-        else if (tag.name == "redirect")
+        auto arg = node.arguments[0];
+        if (node.name == "listen" && arg.kind == KdlValueKind.string_)
+            s.listen = arg.asString;
+        else if (node.name == "port")
+            s.port = cast(ushort) arg.asInt;
+        else if (node.name == "publicBase" && arg.kind == KdlValueKind.string_)
+            s.publicBase = arg.asString;
+        else if (node.name == "rulesRoot" && arg.kind == KdlValueKind.string_)
+            s.rulesRoot = arg.asString;
+        else if (node.name == "mode" && arg.kind == KdlValueKind.string_)
+            s.policy.mode = parseMode(arg.asString);
+        else if (node.name == "escalated" && arg.kind == KdlValueKind.string_)
+            s.policy.escalated = parseEscalated(arg.asString);
+        else if (node.name == "holdSec")
+            s.policy.holdSec = cast(int) arg.asInt;
+        else if (node.name == "timeoutSec")
+            s.policy.timeoutSec = cast(int) arg.asInt;
+        else if (node.name == "bearer" && arg.kind == KdlValueKind.string_)
+            s.bearer = arg.asString;
+        else if (node.name == "clientId" && arg.kind == KdlValueKind.string_)
+            s.clientId = arg.asString;
+        else if (node.name == "clientSecret" && arg.kind == KdlValueKind.string_)
+            s.clientSecret = arg.asString;
+        else if (node.name == "pairCode" && arg.kind == KdlValueKind.string_)
+            s.pairCode = arg.asString;
+        else if (node.name == "root" && arg.kind == KdlValueKind.string_)
+            s.roots ~= arg.asString;
+        else if (node.name == "redirect" && arg.kind == KdlValueKind.string_)
         {
             if (!customRedirect)
             {
                 s.redirects = null;
                 customRedirect = true;
             }
-            s.redirects ~= tag.values[0].get!string;
+            s.redirects ~= arg.asString;
         }
-        else if (tag.name == "mcps")
-            s.mcpsPath = tag.values[0].get!string;
+        else if (node.name == "mcps" && arg.kind == KdlValueKind.string_)
+            s.mcpsPath = arg.asString;
     }
     if (s.rulesRoot.length == 0)
         s.rulesRoot = environment.get("AGENT_RULES_PATH", "");
@@ -136,7 +137,7 @@ Settings parseSettings(string text, string dataDir)
 void saveSettings(Settings s)
 {
     mkdirRecurse(s.dataDir);
-    write(buildPath(s.dataDir, "config.sdl"), serialize(s));
+    write(buildPath(s.dataDir, "config.kdl"), serialize(s));
 }
 
 string serialize(Settings s) pure @safe

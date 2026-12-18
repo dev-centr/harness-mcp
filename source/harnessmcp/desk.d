@@ -551,9 +551,9 @@ unittest
     auto read = desk.call("file_read", args);
     assert(indexOf(read.text, "hello") >= 0, read.text);
 
-    write(buildPath(data, "config.sdl"), "secret");
+    write(buildPath(data, "config.kdl"), "secret");
     JSONValue hidden = JSONValue.emptyObject;
-    hidden["path"] = JSONValue(buildPath(data, "config.sdl"));
+    hidden["path"] = JSONValue(buildPath(data, "config.kdl"));
     auto blocked = desk.call("file_read", hidden);
     assert(blocked.isError, blocked.text);
 

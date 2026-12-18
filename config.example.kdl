@@ -2,8 +2,8 @@ listen "127.0.0.1"
 port 8765
 publicBase "http://127.0.0.1:8765"
 rulesRoot ""
-mode "yolo"
-escalated "queue"
+mode yolo
+escalated queue
 holdSec 20
 timeoutSec 600
 root "D:/code/app"

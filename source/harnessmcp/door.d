@@ -6,7 +6,7 @@ import std.path : buildPath, dirName;
 import std.process : environment;
 import std.string : indexOf, strip;
 
-import sdlang;
+import kdl;
 
 struct McpEntry
 {
@@ -56,21 +56,21 @@ McpEntry[] loadMcps(string path)
     McpEntry[] entries;
     if (path.length == 0 || !exists(path) || !isFile(path))
         return entries;
-    auto root = parseSource(readText(path));
-    foreach (tag; root.tags)
+    auto root = parseKdl(readText(path));
+    foreach (node; root.nodes)
     {
-        if (tag.name != "mcp" || tag.values.length == 0)
+        if (node.name != "mcp" || node.arguments.length == 0 || node.arguments[0].kind != KdlValueKind.string_)
             continue;
         McpEntry entry;
-        entry.name = tag.values[0].get!string;
-        foreach (child; tag.tags)
+        entry.name = node.arguments[0].asString;
+        foreach (child; node.children)
         {
-            if (child.values.length == 0)
+            if (child.arguments.length == 0 || child.arguments[0].kind != KdlValueKind.string_)
                 continue;
             if (child.name == "description")
-                entry.description = child.values[0].get!string;
+                entry.description = child.arguments[0].asString;
             else if (child.name == "manual")
-                entry.manual = child.values[0].get!string;
+                entry.manual = child.arguments[0].asString;
         }
         entries ~= entry;
     }
@@ -82,7 +82,7 @@ string listMcps(const(McpEntry)[] entries) pure @safe
     import std.array : appender;
 
     if (entries.length == 0)
-        return "No other MCP servers are listed. Add them to mcps.sdl with a name and a description. The manual stays out of this list.";
+        return "No other MCP servers are listed. Add them to mcps.kdl with a name and a description. The manual stays out of this list.";
     auto app = appender!string();
     foreach (entry; entries)
     {

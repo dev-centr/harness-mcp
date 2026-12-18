@@ -18,7 +18,7 @@ import harnessmcp.queue : QueueTable;
 import harnessmcp.rules : buildPreamble, loadRules, readRule;
 import harnessmcp.store : loadSettings, mcpUrl, saveSettings;
 
-private enum helpText = import("help.sdl");
+private enum helpText = import("help.kdl");
 
 int main(string[] args)
 {
@@ -32,7 +32,7 @@ private int cli(string[] args)
 {
     if (args.length >= 2 && args[1] == "-help")
         args[1] = "--help";
-    auto help = InterceptConfig.fromContent(helpText, "help.sdl");
+    auto help = InterceptConfig.fromContent(helpText, "help.kdl");
     if (args.length < 2)
     {
         intercept([args[0], "-help"], help);

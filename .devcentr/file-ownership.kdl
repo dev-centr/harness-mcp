@@ -1,21 +1,21 @@
-catalog "file-ownership" version "1" {
+catalog "file-ownership" version="1" {
     owner "dev-centr/harness-mcp" {
         repository "https://github.com/dev-centr/harness-mcp"
-        glyph agents
-        file "help.sdl" {
-            scope sole
+        glyph "agents"
+        file "help.kdl" {
+            scope "sole"
             role "Authored command reference rendered by prohelp."
         }
-        file "config.example.sdl" {
-            scope sole
+        file "config.example.kdl" {
+            scope "sole"
             role "Committed template for the bridge settings file. The running copy lives in the user config directory and is not in git."
         }
-        file "mcps.example.sdl" {
-            scope sole
+        file "mcps.example.kdl" {
+            scope "sole"
             role "Example catalog of other MCP servers: a name and a when-to-use line, not a manual."
         }
         file "docs/environment-variables.adoc" {
-            scope sole
+            scope "sole"
             role "Name-only registry of environment variables this bridge reads."
         }
     }

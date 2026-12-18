@@ -4,46 +4,36 @@ command "harness-mcp" {
     homepage "https://github.com/dev-centr/harness-mcp"
     docs "https://github.com/dev-centr/harness-mcp#readme"
     issues "https://github.com/dev-centr/harness-mcp/issues"
-
-    section "start" {
+    topic "start" {
         summary "Open the door"
         content "harness-mcp with no arguments prints this reference. serve listens on the loopback address in the config and prints the install sentence. The sentence is what you paste into a new chat. Connector secrets stay on the machine."
-
         example "Show this reference" "harness-mcp help"
         example "Listen for the remote chat" "harness-mcp serve"
         example "Print the install sentence" "harness-mcp install-prompt"
         example "Show connector secrets on this machine" "harness-mcp credentials"
     }
-
-    section "folders" {
+    topic "folders" {
         summary "Choose folders"
         content "root add exposes one existing folder to the file tools. A drive root is refused. The terminal does not inherit a path jail. It has its own timing and escalation policy."
-
         example "Expose a project folder" "harness-mcp root add D:\\code\\app"
         example "List exposed folders" "harness-mcp root list"
     }
-
-    section "rules" {
+    topic "rules" {
         summary "Compile the rules stack"
         content "rules preamble prints the always-on layer and each skill description. rules read ID prints one skill and the local files it links. ID is a skill name, user, or general/some-file.md."
-
         example "Print the index" "harness-mcp rules preamble"
         example "Print one skill" "harness-mcp rules read new-user-text"
     }
-
-    section "queue" {
+    topic "queue" {
         summary "Tasks waiting on this machine"
         content "Escalated commands and confirm-mode writes wait here. approve runs one task on this machine. cancel drops it. A remote chat can cancel, and can approve only when you type the pair code."
-
         example "List waiting tasks" "harness-mcp queue list"
         example "Run one waiting command" "harness-mcp queue approve ID"
         example "Drop one waiting command" "harness-mcp queue cancel ID"
     }
-
-    section "dns" {
+    topic "dns" {
         summary "Point a hostname at this machine"
         content "dns bind updates a Cloudflare A or CNAME record. The API token is the CLOUDFLARE_API_TOKEN environment variable. You create that token in the Cloudflare dashboard. This program does not register an application with Cloudflare. On success the public address becomes https://that-hostname and the install sentence uses it."
-
         example "CNAME a host at a tunnel" "harness-mcp dns bind --zone example.com --name ai --type CNAME --content tunnel.example"
     }
 }

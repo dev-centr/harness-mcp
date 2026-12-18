@@ -9,7 +9,7 @@ Remote Stateless Streamable HTTP MCP door (`2026-07-28` + `2025-06-18`) for one 
 Gemini Web supports custom remote MCP servers via **Settings → Connected Apps → Custom apps → Add a custom app** when exposed over HTTPS **Streamable HTTP** (`https://<your-host>/mcp`):
 
 1. Add at least one project root: `harness-mcp root add Z:\code\your-repo`
-2. Expose `127.0.0.1:8765` over HTTPS via a Cloudflare Tunnel (`cloudflared`) and bind your hostname with `harness-mcp dns bind ...` (or set `publicBase` in `%LOCALAPPDATA%\harness-mcp\config.sdl`).
+2. Expose `127.0.0.1:8765` over HTTPS via a Cloudflare Tunnel (`cloudflared`) and bind your hostname with `harness-mcp dns bind ...` (or set `publicBase` in `%LOCALAPPDATA%\harness-mcp\config.kdl`).
 3. Start the server (`harness-mcp serve`), check `harness-mcp credentials` locally for the pair code, and authorize once in the browser OAuth flow (supports PKCE + RFC 7591 Dynamic Client Registration + RFC 9728 metadata).
 
 ## Start
