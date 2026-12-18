@@ -414,14 +414,22 @@ string searchFilesInside(string canon, string query, size_t maxResults = 100)
 
 unittest
 {
-    assert(pathIsUnder(`C:\code`, `C:\code`));
-    assert(pathIsUnder(`C:\code`, `C:\code\app\main.d`));
-    assert(!pathIsUnder(`C:\code`, `C:\code2\main.d`));
-    assert(!pathIsUnder(`C:\code`, `C:\other`));
-    assert(pathIsUnder(`/tmp/work`, `/tmp/work/a`));
-    assert(!pathIsUnder(`/tmp/work`, `/tmp/work2`));
+    version (Windows)
+    {
+        assert(pathIsUnder(`C:\code`, `C:\code`));
+        assert(pathIsUnder(`C:\code`, `C:\code\app\main.d`));
+        assert(!pathIsUnder(`C:\code`, `C:\code2\main.d`));
+        assert(!pathIsUnder(`C:\code`, `C:\other`));
+        assert(isDriveRoot(`C:\`));
+        assert(!isDriveRoot(`C:\code`));
+    }
+    else
+    {
+        assert(pathIsUnder(`/tmp/work`, `/tmp/work/a`));
+        assert(!pathIsUnder(`/tmp/work`, `/tmp/work2`));
+        assert(isDriveRoot(`/`));
+        assert(!isDriveRoot(`/tmp`));
+    }
     assert(hasSecretSegment(`C:\Users\me\.ssh\id_ed25519`));
     assert(!hasSecretSegment(`C:\code\app\main.d`));
-    assert(isDriveRoot(`C:\`));
-    assert(!isDriveRoot(`C:\code`));
 }
