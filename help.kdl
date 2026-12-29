@@ -4,6 +4,7 @@ command "harness-mcp" {
     homepage "https://github.com/dev-centr/harness-mcp"
     docs "https://github.com/dev-centr/harness-mcp#readme"
     issues "https://github.com/dev-centr/harness-mcp/issues"
+    background "#151016"
     topic "start" {
         summary "Open the door"
         content "harness-mcp with no arguments prints this reference. serve listens on the loopback address in the config and prints the install sentence. The sentence is what you paste into a new chat. Connector secrets stay on the machine."
