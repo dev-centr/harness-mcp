@@ -3,6 +3,9 @@
 
 == 2027-01-01 (v0.2.1)
 
+=== Quieter action buttons
+* Accent and destructive buttons use the quieter tinted DUI action style, so dark mode no longer inverts them to a high-contrast block.
+
 === File-manager launch notice
 * Starting the command from a file manager shows a notice window with the command output.
 * `serve` keeps running after the notice is closed.
