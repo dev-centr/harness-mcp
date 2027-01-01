@@ -1,6 +1,12 @@
 = Changelog
 :toclevels: 3
 
+== 2027-01-01 (v0.2.1)
+
+=== File-manager launch notice
+* Starting the command from a file manager shows a notice window with the command output.
+* `serve` keeps running after the notice is closed.
+
 == 2026-12-16 (v0.2.0)
 
 === Stateless Streamable HTTP MCP (`2026-07-28`), RFC 7591 DCR & Extended File/CLI Tools

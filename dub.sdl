@@ -3,11 +3,12 @@ description "Remote door so a chat on another machine can use this machine's fil
 authors "dev-centr"
 copyright "Copyright (c) 2026, dev-centr contributors"
 license "BSL-1.0"
-version "0.2.0"
+version "0.2.1"
 
 dependency "tgc" path="../../dlang-supplemental/tgc"
 dependency "prohelp" version="~>0.9.0"
 dependency "kdl" version="~>0.2.0"
+dependency "dui" repository="git+https://github.com/dlang-supplemental/dui.git" version="3a370b96fc0f7df60845996867a970c4ac76bb1a"
 
 libs "winhttp" platform="windows"
 libs "bcrypt" platform="windows"

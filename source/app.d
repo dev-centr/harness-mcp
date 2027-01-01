@@ -1,6 +1,8 @@
 module app;
 
 import tgc.gcobj;
+import dui.cli_launch : CliLaunchSpec;
+import dui.window.cli_launch_window : runCliWithLaunchWindow, runServiceWithLaunchWindow;
 
 import std.stdio : stderr, writeln;
 import std.string : indexOf;
@@ -25,7 +27,12 @@ int main(string[] args)
     version (unittest)
         return 0;
     else
-        return cli(args);
+        CliLaunchSpec spec;
+        spec.toolName = "Harness MCP";
+        bool serving = args.length >= 2 && (args[1] == "serve" || args[1] == "listen");
+        if (serving)
+            return runServiceWithLaunchWindow(spec, () => cli(args));
+        return runCliWithLaunchWindow(spec, () => cli(args));
 }
 
 private int cli(string[] args)
@@ -39,7 +46,7 @@ private int cli(string[] args)
     auto cmd = args[1];
     if (cmd == "--version" || cmd == "-V")
     {
-        writeln("harness-mcp 0.2.0");
+        writeln("harness-mcp 0.2.1");
         return 0;
     }
     if (cmd == "serve")
